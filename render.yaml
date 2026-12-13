@@ -1,0 +1,30 @@
+services:
+  # FastAPI app: serves PWA + /run + /status. Single-user, gated by APP_PASSWORD.
+  # A GitHub Actions workflow pings /run daily — see .github/workflows/cron.yml.
+  - type: web
+    name: shiftscrape-web
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      # Secrets: paste real values in Render dashboard.
+      - key: TM_ID
+        sync: false
+      - key: TM_PASSWORD
+        sync: false
+      - key: APP_PASSWORD
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      # Non-secret tunables.
+      - key: STORE_ID
+        sync: false
+      - key: HOURLY_WAGE
+        value: "15.00"
+      - key: SUNDAY_PREMIUM
+        value: "1.00"
+      - key: HEADLESS_MODE
+        value: "true"

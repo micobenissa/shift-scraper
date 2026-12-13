@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f4f6">
+  <meta name="color-scheme" content="light">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+  <title>Shifts</title>
+</head>
+<body>
+  <div class="topbar">
+    <span class="topbar-brand">Shifts</span>
+    <span><a href="#" id="signOutLink">Sign out</a></span>
+  </div>
+  <form id="logoutForm" method="post" action="/logout" style="display: none;"></form>
+
+  {% if has_data %}
+    <section class="hero">
+      <div class="hero-stat">
+        <span class="hero-label">Total hours</span>
+        <span class="hero-value">{{ "%.1f"|format(grand_hours) }}<span class="hero-unit">h</span></span>
+      </div>
+      <div class="hero-divider"></div>
+      <div class="hero-stat">
+        <span class="hero-label">Est. take-home</span>
+        <span class="hero-value">${{ "%.0f"|format(grand_pay) }}</span>
+      </div>
+    </section>
+    {% if summary %}
+      <p class="change-pill">{{ summary }}</p>
+    {% endif %}
+  {% else %}
+    <header class="app-header">
+      <h1 class="app-title">Shifts</h1>
+      <p class="app-subtitle">No data yet</p>
+    </header>
+  {% endif %}
+
+  <section class="progress-card" id="progressCard" aria-live="polite">
+    <div class="progress-header">
+      <span class="progress-mini-spinner" aria-hidden="true"></span>
+      <p class="progress-title" id="progressTitle">Refreshing schedule</p>
+    </div>
+    <ul class="steps" id="stepsList">
+      <li class="step" data-step="starting"><span class="step-icon"></span>Connecting</li>
+      <li class="step" data-step="launching"><span class="step-icon"></span>Opening browser</li>
+      <li class="step" data-step="login"><span class="step-icon"></span>Logging in to TM Portal</li>
+      <li class="step" data-step="navigating"><span class="step-icon"></span>Loading schedule</li>
+      <li class="step" data-step="extracting"><span class="step-icon"></span>Reading shifts</li>
+      <li class="step" data-step="saving"><span class="step-icon"></span>Saving</li>
+    </ul>
+    <p class="progress-error" id="progressError"></p>
+  </section>
+
+  <main class="app-main">
+    {% if not has_data %}
+      <div class="empty-state" id="emptyState">
+        <p class="empty-text">No shifts yet. Tap Refresh to scrape.</p>
+        <button class="empty-refresh" id="emptyRefreshBtn" type="button" aria-label="Refresh shifts">Refresh</button>
+      </div>
+    {% else %}
+      {% for week in weeks %}
+        <section class="week-card" aria-label="Week {{ week.week_index }}">
+          <header class="week-card-header">
+            <div class="week-card-title-row">
+              <span class="week-card-eyebrow">Week {{ week.week_index }}</span>
+              <span class="week-card-hours">{{ "%.1f"|format(week.total_hours) }}h</span>
+            </div>
+            <div class="week-card-meta">
+              {% if week.date_range %}<span class="week-card-range">{{ week.date_range }}</span>{% endif %}
+              <span class="week-card-pay">${{ "%.2f"|format(week.pay) }}</span>
+            </div>
+          </header>
+          <div class="week-card-body">
+            {% for shift in week.rows %}
+              <div class="day-row{% if not shift.shift_time %} day-off{% endif %}{% if shift.is_sunday %} sunday{% endif %}">
+                <div class="day-cell">
+                  <span class="day-name">{{ shift.day_name or '—' }}</span>
+                  <span class="day-num">{{ shift.day_num }}</span>
+                </div>
+                <span class="shift-time{% if not shift.shift_time %} empty{% endif %}">
+                  {% if shift.shift_time %}{{ shift.shift_time }}{% else %}Day off{% endif %}
+                </span>
+                <span class="hours">
+                  {% if shift.hours %}{{ "%.1f"|format(shift.hours) }}h{% endif %}
+                </span>
+              </div>
+            {% endfor %}
+          </div>
+        </section>
+      {% endfor %}
+      <p class="wage-note">Pay estimate uses ${{ "%.2f"|format(hourly_wage) }}/hr base · UFCW 401 dues, CPP, EI deducted</p>
+    {% endif %}
+  </main>
+
+  <button class="fab" id="refreshBtn" type="button" aria-label="Refresh shifts">
+    <span class="fab-label" id="fabLabel">&#x21bb;</span>
+    <span class="fab-spinner" id="fabSpinner" aria-hidden="true"></span>
+  </button>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", function () {
+          navigator.serviceWorker.register("/service-worker.js").catch(function () {});
+        });
+      }
+
+      var refreshBtn = document.getElementById("refreshBtn");
+      var emptyRefreshBtn = document.getElementById("emptyRefreshBtn");
+      var fabLabel = document.getElementById("fabLabel");
+      var fabSpinner = document.getElementById("fabSpinner");
+      var toast = document.getElementById("toast");
+      var progressCard = document.getElementById("progressCard");
+      var progressError = document.getElementById("progressError");
+      var stepEls = Array.prototype.slice.call(document.querySelectorAll(".step"));
+
+      var STEP_ORDER = ["starting", "launching", "login", "navigating", "extracting", "saving"];
+
+      var pollTimer = null;
+      var pollCount = 0;
+      var MAX_POLLS = 60;
+      var POLL_INTERVAL_MS = 2000;
+      var isRunning = false;
+      var lastStepSeen = null;
+
+      function showToast(message, isError) {
+        toast.textContent = message;
+        toast.classList.remove("error");
+        if (isError) toast.classList.add("error");
+        toast.classList.add("show");
+      }
+      function hideToast() { toast.classList.remove("show"); }
+
+      function setRunningUI(running) {
+        isRunning = running;
+        if (running) {
+          refreshBtn.setAttribute("disabled", "disabled");
+          if (emptyRefreshBtn) emptyRefreshBtn.setAttribute("disabled", "disabled");
+          fabLabel.style.display = "none";
+          fabSpinner.style.display = "inline-block";
+          progressCard.classList.add("show");
+          progressError.classList.remove("show");
+          progressError.textContent = "";
+          resetSteps();
+        } else {
+          refreshBtn.removeAttribute("disabled");
+          if (emptyRefreshBtn) emptyRefreshBtn.removeAttribute("disabled");
+          fabLabel.style.display = "inline-block";
+          fabSpinner.style.display = "none";
+        }
+      }
+
+      function resetSteps() {
+        stepEls.forEach(function (el) { el.classList.remove("active", "done", "error"); });
+      }
+
+      function applyStep(step) {
+        var idx = STEP_ORDER.indexOf(step);
+        stepEls.forEach(function (el, i) {
+          el.classList.remove("active", "done", "error");
+          if (step === "done") { el.classList.add("done"); return; }
+          if (i < idx) el.classList.add("done");
+          else if (i === idx) el.classList.add("active");
+        });
+      }
+
+      function markError(stepAtFailure, msg) {
+        var idx = STEP_ORDER.indexOf(stepAtFailure);
+        stepEls.forEach(function (el, i) {
+          el.classList.remove("active", "done", "error");
+          if (idx === -1) { if (i === 0) el.classList.add("error"); return; }
+          if (i < idx) el.classList.add("done");
+          else if (i === idx) el.classList.add("error");
+        });
+        if (msg) { progressError.textContent = msg; progressError.classList.add("show"); }
+      }
+
+      function stopPolling() {
+        if (pollTimer !== null) { clearInterval(pollTimer); pollTimer = null; }
+        pollCount = 0;
+      }
+
+      function pollStatus() {
+        pollCount += 1;
+        if (pollCount > MAX_POLLS) {
+          stopPolling();
+          setRunningUI(false);
+          markError(lastStepSeen || "starting", "Scrape took too long. Try again.");
+          return;
+        }
+        fetch("/status", { credentials: "include", cache: "no-store" })
+          .then(function (res) {
+            if (res.status === 303 || res.status === 401) {
+              stopPolling(); setRunningUI(false); location.href = "/login"; return null;
+            }
+            if (!res.ok) throw new Error("status " + res.status);
+            return res.json();
+          })
+          .then(function (data) {
+            if (!data) return;
+            if (data.step && data.step !== "idle") lastStepSeen = data.step;
+            applyStep(data.step || "idle");
+            if (data.status === "success") {
+              stopPolling();
+              applyStep("done");
+              setTimeout(function () { location.reload(); }, 400);
+            } else if (data.status === "error") {
+              stopPolling();
+              setRunningUI(false);
+              markError(lastStepSeen || "starting", data.error || "Scrape failed.");
+            }
+          })
+          .catch(function () {});
+      }
+
+      function startRun() {
+        if (isRunning) return;
+        hideToast();
+        setRunningUI(true);
+        lastStepSeen = null;
+        applyStep("starting");
+        fetch("/run", { method: "POST", credentials: "include" })
+          .then(function (res) {
+            if (res.status === 303 || res.status === 401) {
+              setRunningUI(false); location.href = "/login"; return null;
+            }
+            if (res.status !== 202 && !res.ok) throw new Error("HTTP " + res.status);
+            return res.json().catch(function () { return {}; });
+          })
+          .then(function (data) {
+            if (data === null) return;
+            pollCount = 0;
+            pollTimer = setInterval(pollStatus, POLL_INTERVAL_MS);
+          })
+          .catch(function () {
+            setRunningUI(false);
+            markError("starting", "Could not start scrape. Check connection.");
+          });
+      }
+
+      refreshBtn.addEventListener("click", startRun);
+      if (emptyRefreshBtn) emptyRefreshBtn.addEventListener("click", startRun);
+
+      var signOutLink = document.getElementById("signOutLink");
+      var logoutForm = document.getElementById("logoutForm");
+      if (signOutLink && logoutForm) {
+        signOutLink.addEventListener("click", function (e) {
+          e.preventDefault();
+          logoutForm.submit();
+        });
+      }
+
+      fetch("/status", { credentials: "include", cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (data && data.status === "running") {
+            setRunningUI(true);
+            if (data.step) { lastStepSeen = data.step; applyStep(data.step); }
+            pollTimer = setInterval(pollStatus, POLL_INTERVAL_MS);
+          }
+        })
+        .catch(function () {});
+    })();
+  </script>
+</body>
+</html>

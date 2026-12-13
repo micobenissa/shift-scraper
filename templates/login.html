@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f4f6">
+  <meta name="color-scheme" content="light">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+  <title>Sign in &mdash; Shifts</title>
+</head>
+<body>
+  <main class="container">
+    <section class="auth-card" aria-labelledby="login-heading">
+      <h1 id="login-heading">Sign in</h1>
+      {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+      <form method="post" action="/login" novalidate>
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+        <div class="field">
+          <label for="login-username">Username</label>
+          <input id="login-username" name="username" type="text" value="user" readonly autocomplete="username">
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input id="login-password" name="password" type="password" required autocomplete="current-password" autofocus>
+        </div>
+        <button class="btn-primary" type="submit">Sign in</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

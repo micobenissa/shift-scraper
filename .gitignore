@@ -1,0 +1,45 @@
+# Secrets — critical never to commit
+.env
+.env.*
+!.env.example
+.mcp.json
+.claude/settings.local.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Virtualenv
+.venv/
+venv/
+env/
+
+# Local DB / logs
+*.db
+*.sqlite
+*.sqlite3
+logs/
+*.log
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Playwright local browser cache (Windows)
+ms-playwright/
+
+# Render local dev artifacts
+.render/
+
+# Build outputs
+build/
+dist/

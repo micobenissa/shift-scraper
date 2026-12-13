@@ -1,0 +1,42 @@
+# VCS
+.git
+.gitignore
+
+# Python artifacts
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# Local-only files
+.env
+.env.*
+!.env.example
+*.log
+logs/
+
+# Legacy Selenium scripts (not part of the cloud build)
+login_module.py
+schedule_scraper.py
+run_scraper.bat
+sample_env.txt
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode
+.idea
+*.swp
+
+# Docs that don't need to ship
+README.md
+static/ICONS_TODO.md
+
+# Plan / scratch
+plan.md
+*.original.md

@@ -1,0 +1,32 @@
+name: shiftscrape-daily-cron
+
+on:
+  schedule:
+    # 13:00 UTC daily = 06:00 MDT / 07:00 MST (Alberta).
+    - cron: "0 13 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  trigger-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: POST /run
+        env:
+          BASE_URL: ${{ vars.BASE_URL }}  # your deployed app URL, e.g. https://your-app.onrender.com
+          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          response=$(curl -sS -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer ${APP_PASSWORD}" \
+            -X POST \
+            --max-time 30 \
+            "${BASE_URL}/run")
+          echo "POST /run status: ${response}"
+          if [ "${response}" != "202" ] && [ "${response}" != "200" ]; then
+            echo "::error::Expected 200/202 from /run, got ${response}"
+            exit 1
+          fi
